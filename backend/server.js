@@ -251,6 +251,8 @@ const USERS = [
   { username: "Measpisey", password: "pisey@2026", startDate: "2026-21-10", durationDays: 367},
   { username: "Panha", password: "1808", startDate: "2026-18-11", durationDays: 367},
 
+  { username: "Sopheap_pheakdey", password: "Pheakdey@2020", startDate: "2026-29-11", durationDays: 367},
+  
   //----Renew Account-----
   { username: "Reovan", password: "sovan@2025", startDate: "2025-11-11", durationDays: 1100 },
   { username: "Sovan", password: "sovan@2025", startDate: "2025-11-11", durationDays: 1100 },
