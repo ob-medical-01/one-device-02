@@ -557,4 +557,49 @@ setInterval(() => {
 }, 60000);
 
 const PORT = process.env.PORT || 3000;
+
+app.post("/ai-explain", async (req, res) => {
+  try {
+    const { question, correct, incorrect } = req.body;
+    const apiKey = process.env.GEMINI_API_KEY;
+    if (!apiKey) return res.status(500).json({ success: false, message: "Missing GEMINI_API_KEY" });
+
+    const prompt = `អ្នកគឺជាសាស្ត្រាចារ្យវេជ្ជសាស្ត្រជំនាញត្រៀមប្រឡងថ្នាក់ជាតិកម្ពុជា។
+សំណួរ៖ ${question}
+ចម្លើយត្រឹមត្រូវ៖ ${correct}
+ចម្លើយផ្សេងៗ៖ ${(incorrect || []).join(" | ")}
+
+សូមត្រឡប់មកវិញជាទម្រង់ JSON តែប៉ុណ្ណោះ៖
+{
+  "keywords": ["ពាក្យគន្លឹះសំខាន់ៗ ៣ ទៅ ៦ ពាក្យ ដែលដកស្រង់ចេញពីអត្ថបទសំណួរខាងលើទាំងស្រុង ដើម្បីងាយចាំនិងរកចម្លើយឃើញ"],
+  "explanation": "ពន្យល់ខ្លីៗ ច្បាស់លាស់ ជាភាសាខ្មែរ អំពីមូលហេតុដែលចម្លើយត្រឹមត្រូវនោះត្រូវ និងប្រៀបធៀបសង្ខេបជាមួយចម្លើយខុស"
+}`;
+
+    const aiRes = await fetch(
+      `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${apiKey}`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          contents: [{ parts: [{ text: prompt }] }],
+          generationConfig: { responseMimeType: "application/json" }
+        })
+      }
+    );
+
+    const data = await aiRes.json();
+    const rawText = data?.candidates?.[0]?.content?.parts?.[0]?.text || "{}";
+    const parsed = JSON.parse(rawText);
+
+    res.json({
+      success: true,
+      keywords: Array.isArray(parsed.keywords) ? parsed.keywords : [],
+      explanation: parsed.explanation || "មិនអាចបង្កើតការពន្យល់បានទេ។"
+    });
+  } catch (err) {
+    res.status(500).json({ success: false, message: err.message });
+  }
+});
 app.listen(PORT, () => console.log("Backend running on port " + PORT));
+
+
