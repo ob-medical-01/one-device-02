@@ -106,7 +106,7 @@ const USERS = [
   
   { username: "Seavmey", password: "seavmey@2025", startDate: "2025-11-11", durationDays: 365 },
   { username: "Sokhethida", password: "thida@2025", startDate: "2025-11-11", durationDays: 1200 },
-  { username: "Sokla", password: "sokla@2025", startDate: "2025-11-11", durationDays: 365 },
+  { username: "Sokla", password: "sokla@2025", startDate: "2025-11-11", durationDays: 1000 },
   { username: "Vita", password: "vita@2025", startDate: "2025-11-11", durationDays: 365 },
   { username: "Silin", password: "silin@2025", startDate: "2025-11-11", durationDays: 1200 },
   { username: "Soriya", password: "soriya@9999", startDate: "2025-11-11", durationDays: 365 },
