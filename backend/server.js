@@ -558,11 +558,20 @@ setInterval(() => {
 
 const PORT = process.env.PORT || 3000;
 
+
+
+
+
+
+
+
 app.post("/ai-explain", async (req, res) => {
   try {
     const { question, correct, incorrect } = req.body;
-    const apiKey = process.env.GEMINI_API_KEY;
-    if (!apiKey) return res.status(500).json({ success: false, message: "Missing GEMINI_API_KEY" });
+    const apiKey = (process.env.GEMINI_API_KEY || "").trim();
+    if (!apiKey) {
+      return res.status(500).json({ success: false, message: "មិនទាន់បានដាក់ GEMINI_API_KEY ក្នុង Render Environment ទេ!" });
+    }
 
     const prompt = `អ្នកគឺជាសាស្ត្រាចារ្យវេជ្ជសាស្ត្រជំនាញត្រៀមប្រឡងថ្នាក់ជាតិកម្ពុជា។
 សំណួរ៖ ${question}
@@ -588,18 +597,40 @@ app.post("/ai-explain", async (req, res) => {
     );
 
     const data = await aiRes.json();
-    const rawText = data?.candidates?.[0]?.content?.parts?.[0]?.text || "{}";
-    const parsed = JSON.parse(rawText);
+
+    // បើ Google API ត្រឡប់ Error មកវិញ បង្ហាញ Error ពិតប្រាកដភ្លាម (កុំឲ្យចេញពាក្យទទេ)
+    if (!aiRes.ok || data.error) {
+      return res.status(500).json({
+        success: false,
+        message: data?.error?.message || `Gemini API Error (HTTP ${aiRes.status})`
+      });
+    }
+
+    let rawText = data?.candidates?.[0]?.content?.parts?.[0]?.text || "";
+    if (!rawText) {
+      return res.status(500).json({ success: false, message: "Gemini មិនបានបញ្ជូនអត្ថបទត្រឡប់មកវិញទេ។" });
+    }
+
+    // សម្អាត ```json ... ``` បើ AI មានភ្ជាប់មកជាមួយ
+    rawText = rawText.replace(/^```json\s*/i, "").replace(/^```\s*/i, "").replace(/```$/i, "").trim();
+
+    let parsed = {};
+    try {
+      parsed = JSON.parse(rawText);
+    } catch (parseErr) {
+      parsed = { keywords: [], explanation: rawText };
+    }
+
+    if (!parsed.explanation) {
+      return res.status(500).json({ success: false, message: "ទម្រង់ចម្លើយ AI មិនត្រឹមត្រូវ។" });
+    }
 
     res.json({
       success: true,
       keywords: Array.isArray(parsed.keywords) ? parsed.keywords : [],
-      explanation: parsed.explanation || "មិនអាចបង្កើតការពន្យល់បានទេ។"
+      explanation: parsed.explanation
     });
   } catch (err) {
     res.status(500).json({ success: false, message: err.message });
   }
 });
-app.listen(PORT, () => console.log("Backend running on port " + PORT));
-
-
