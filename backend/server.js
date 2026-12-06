@@ -10,11 +10,17 @@ app.use(express.json({ limit: "10mb" }));
 
 const DATA_FILE = path.join(__dirname, "device.json");
 const FIREBASE_DB_URL = "https://gm-quiz-bridge-default-rtdb.asia-southeast1.firebasedatabase.app";
+const DEFAULT_RENDER_URL = "https://one-device-02.onrender.com";
+const GEMINI_API_BASE = "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent?key=";
 const TRIAL_DURATION_MS = 24 * 60 * 60 * 1000;
 const TRIAL_AI_LIMIT = 5;
 const TRIAL_MAX_QUESTIONS = 50;
 
-// === Helper: Firebase & Security ===
+// === Helper: Telegram URL, Firebase & Security ===
+function tgApiUrl(token, method) {
+  return "https://api.telegram.org/bot" + token + "/" + method;
+}
+
 function sanitizeKey(str) {
   return String(str || "guest").trim().toLowerCase().replace(/[.#$\[\]\s\/]/g, "_");
 }
@@ -30,7 +36,7 @@ function todayYMD() {
 
 async function fbGet(pathStr) {
   try {
-    const r = await fetch(`${FIREBASE_DB_URL}/${pathStr}.json`);
+    const r = await fetch(FIREBASE_DB_URL + "/" + pathStr + ".json");
     if (!r.ok) return null;
     return await r.json();
   } catch (e) {
@@ -39,7 +45,7 @@ async function fbGet(pathStr) {
 }
 
 async function fbSet(pathStr, data) {
-  await fetch(`${FIREBASE_DB_URL}/${pathStr}.json`, {
+  await fetch(FIREBASE_DB_URL + "/" + pathStr + ".json", {
     method: "PUT",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(data)
@@ -47,7 +53,7 @@ async function fbSet(pathStr, data) {
 }
 
 async function fbPatch(pathStr, data) {
-  await fetch(`${FIREBASE_DB_URL}/${pathStr}.json`, {
+  await fetch(FIREBASE_DB_URL + "/" + pathStr + ".json", {
     method: "PATCH",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(data)
@@ -58,7 +64,7 @@ async function sendTelegramText(text) {
   const token = (process.env.TELEGRAM_BOT_TOKEN || "").trim();
   const chatId = (process.env.TELEGRAM_CHAT_ID || "").trim();
   if (!token || !chatId) return;
-  await fetch(`https://api.telegram.org/bot${token}/sendMessage`, {
+  await fetch(tgApiUrl(token, "sendMessage"), {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ chat_id: chatId, text })
@@ -392,7 +398,7 @@ app.post("/login", async (req, res) => {
 
   // ពិនិត្យគណនីទិញ Online ឬបន្តសុពលភាពថ្មីពី Firebase (មិនប៉ះពាល់ USERS ចាស់ទេ)
   const cleanUserKey = sanitizeKey(username);
-  const paidUser = await fbGet(`paid_users/${cleanUserKey}`);
+  const paidUser = await fbGet("paid_users/" + cleanUserKey);
   if (paidUser && paidUser.passwordHash === hashPass(password)) {
     if (!db.users[key]) {
       db.users[key] = {
@@ -648,7 +654,7 @@ app.post("/trial-login", async (req, res) => {
     if (!deviceId) return res.json({ success: false, message: "Missing deviceId" });
 
     const devKey = sanitizeKey(deviceId);
-    const existing = await fbGet(`trial_devices/${devKey}`);
+    const existing = await fbGet("trial_devices/" + devKey);
     const now = Date.now();
 
     if (existing) {
@@ -684,7 +690,7 @@ app.post("/trial-login", async (req, res) => {
       aiUsed: 0,
       usedQIds: []
     };
-    await fbSet(`trial_devices/${devKey}`, trialRecord);
+    await fbSet("trial_devices/" + devKey, trialRecord);
 
     sendTelegramText(`🎁 មានអ្នកចូលសាកល្បងថ្មី (Free Trial 24h)\n👤 ឈ្មោះ៖ ${trialRecord.name}\n📱 ទំនាក់ទំនង៖ ${trialRecord.contact}`);
 
@@ -716,7 +722,7 @@ app.post("/ai-explain", async (req, res) => {
         return res.status(403).json({ success: false, requireUpgrade: true, message: "មិនស្គាល់ឧបករណ៍សាកល្បង!" });
       }
       devKey = sanitizeKey(deviceId);
-      trialRecord = await fbGet(`trial_devices/${devKey}`);
+      trialRecord = await fbGet("trial_devices/" + devKey);
       if (!trialRecord || Date.now() >= trialRecord.expireAt) {
         return res.status(403).json({
           success: false,
@@ -741,7 +747,7 @@ app.post("/ai-explain", async (req, res) => {
     // ពិនិត្យ Firebase Cache មុន (ដើម្បីសន្សំ Quota និងលឿន)
     let resultData = null;
     if (qId) {
-      const cached = await fbGet(`ai_explanations/${sanitizeKey(qId)}`);
+      const cached = await fbGet("ai_explanations/" + sanitizeKey(qId));
       if (cached && cached.explanation && cached.explanation !== "មិនអាចបង្កើតការពន្យល់បានទេ។") {
         resultData = {
           keywords: Array.isArray(cached.keywords) ? cached.keywords : [],
@@ -768,17 +774,14 @@ app.post("/ai-explain", async (req, res) => {
   "explanation": "ពន្យល់ខ្លីៗ ច្បាស់លាស់ ជាភាសាខ្មែរ អំពីមូលហេតុដែលចម្លើយត្រឹមត្រូវនោះត្រូវ និងប្រៀបធៀបសង្ខេបជាមួយចម្លើយខុស"
 }`;
 
-      const aiRes = await fetch(
-        `https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent?key=${apiKey}`,
-        {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            contents: [{ parts: [{ text: prompt }] }],
-            generationConfig: { responseMimeType: "application/json" }
-          })
-        }
-      );
+      const aiRes = await fetch(GEMINI_API_BASE + apiKey, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          contents: [{ parts: [{ text: prompt }] }],
+          generationConfig: { responseMimeType: "application/json" }
+        })
+      });
 
       const data = await aiRes.json();
       if (!aiRes.ok || data.error) {
@@ -811,7 +814,7 @@ app.post("/ai-explain", async (req, res) => {
       };
 
       if (qId) {
-        fbSet(`ai_explanations/${sanitizeKey(qId)}`, { ...resultData, createdAt: Date.now() }).catch(() => {});
+        fbSet("ai_explanations/" + sanitizeKey(qId), { ...resultData, createdAt: Date.now() }).catch(() => {});
       }
     }
 
@@ -822,7 +825,7 @@ app.post("/ai-explain", async (req, res) => {
       if (!qId || !usedIds.includes(qId)) {
         newAiUsed = (trialRecord.aiUsed || 0) + 1;
         if (qId) usedIds.push(qId);
-        await fbPatch(`trial_devices/${devKey}`, { aiUsed: newAiUsed, usedQIds: usedIds });
+        await fbPatch("trial_devices/" + devKey, { aiUsed: newAiUsed, usedQIds: usedIds });
       } else {
         newAiUsed = trialRecord.aiUsed || 0;
       }
@@ -861,7 +864,7 @@ app.post("/submit-payment", async (req, res) => {
     // បើជាគណនីថ្មី ការពារកុំឲ្យជាន់ឈ្មោះ User ចាស់
     if (!isRenew) {
       const existsInStatic = USERS.some(u => sanitizeKey(u.username) === userKey);
-      const existsInPaid = await fbGet(`paid_users/${userKey}`);
+      const existsInPaid = await fbGet("paid_users/" + userKey);
       if (existsInStatic || existsInPaid) {
         return res.json({
           success: false,
@@ -877,6 +880,7 @@ app.post("/submit-payment", async (req, res) => {
     }
 
     const orderId = "ORD" + Date.now().toString().slice(-6) + Math.floor(Math.random() * 90 + 10);
+    const orderKey = sanitizeKey(orderId);
     const orderData = {
       orderId,
       planType: isRenew ? "renew" : "new",
@@ -888,7 +892,7 @@ app.post("/submit-payment", async (req, res) => {
       status: "pending",
       createdAt: Date.now()
     };
-    await fbSet(`payment_orders/${orderId}`, orderData);
+    await fbSet("payment_orders/" + orderKey, orderData);
 
     // បម្លែង Base64 រូបវិក្កយបត្រ ផ្ញើទៅ Telegram Bot
     const match = String(slipBase64).match(/^data:(image\/\w+);base64,(.+)$/);
@@ -916,7 +920,7 @@ app.post("/submit-payment", async (req, res) => {
       ]]
     }));
 
-    const tgRes = await fetch(`[https://api.telegram.org/bot$](https://api.telegram.org/bot$){botToken}/sendPhoto`, {
+    const tgRes = await fetch(tgApiUrl(botToken, "sendPhoto"), {
       method: "POST",
       body: form
     });
@@ -935,7 +939,7 @@ app.post("/submit-payment", async (req, res) => {
 /* ៤. ពិនិត្យស្ថានភាព Order (Frontend Poll រៀងរាល់ ៣ វិនាទី)  */
 /* ========================================================= */
 app.get("/order-status/:orderId", async (req, res) => {
-  const order = await fbGet(`payment_orders/${sanitizeKey(req.params.orderId)}`);
+  const order = await fbGet("payment_orders/" + sanitizeKey(req.params.orderId));
   if (!order) return res.json({ success: false, status: "not_found" });
   return res.json({ success: true, status: order.status });
 });
@@ -959,9 +963,9 @@ app.post("/telegram-webhook", async (req, res) => {
     if (!orderId) return res.sendStatus(200);
 
     const orderKey = sanitizeKey(orderId);
-    const order = await fbGet(`payment_orders/${orderKey}`);
+    const order = await fbGet("payment_orders/" + orderKey);
     if (!order) {
-      await fetch(`[https://api.telegram.org/bot$](https://api.telegram.org/bot$){botToken}/answerCallbackQuery`, {
+      await fetch(tgApiUrl(botToken, "answerCallbackQuery"), {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ callback_query_id: cb.id, text: "រកមិនឃើញ Order នេះទេ!" })
@@ -970,7 +974,7 @@ app.post("/telegram-webhook", async (req, res) => {
     }
 
     if (order.status !== "pending") {
-      await fetch(`[https://api.telegram.org/bot$](https://api.telegram.org/bot$){botToken}/answerCallbackQuery`, {
+      await fetch(tgApiUrl(botToken, "answerCallbackQuery"), {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ callback_query_id: cb.id, text: `Order នេះបាន ${order.status} រួចហើយ!` })
@@ -980,7 +984,7 @@ app.post("/telegram-webhook", async (req, res) => {
 
     let statusNotice = "";
     if (action === "approve_order") {
-      await fbSet(`paid_users/${order.userKey}`, {
+      await fbSet("paid_users/" + order.userKey, {
         username: order.username,
         passwordHash: order.passwordHash,
         startDate: todayYMD(),
@@ -989,14 +993,14 @@ app.post("/telegram-webhook", async (req, res) => {
         planType: order.planType,
         updatedAt: Date.now()
       });
-      await fbPatch(`payment_orders/${orderKey}`, { status: "approved", approvedAt: Date.now(), passwordHash: null });
+      await fbPatch("payment_orders/" + orderKey, { status: "approved", approvedAt: Date.now(), passwordHash: null });
       statusNotice = "\n\n✅ បានអនុម័ត (APPROVED) — គណនីបើកប្រើប្រាស់ ១ ឆ្នាំរួចរាល់!";
     } else if (action === "reject_order") {
-      await fbPatch(`payment_orders/${orderKey}`, { status: "rejected", rejectedAt: Date.now(), passwordHash: null });
+      await fbPatch("payment_orders/" + orderKey, { status: "rejected", rejectedAt: Date.now(), passwordHash: null });
       statusNotice = "\n\n❌ បានបដិសេធ (REJECTED)";
     }
 
-    await fetch(`[https://api.telegram.org/bot$](https://api.telegram.org/bot$){botToken}/editMessageCaption`, {
+    await fetch(tgApiUrl(botToken, "editMessageCaption"), {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
@@ -1007,7 +1011,7 @@ app.post("/telegram-webhook", async (req, res) => {
       })
     });
 
-    await fetch(`[https://api.telegram.org/bot$](https://api.telegram.org/bot$){botToken}/answerCallbackQuery`, {
+    await fetch(tgApiUrl(botToken, "answerCallbackQuery"), {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
@@ -1029,11 +1033,11 @@ app.post("/telegram-webhook", async (req, res) => {
 async function registerTelegramWebhook() {
   const token = (process.env.TELEGRAM_BOT_TOKEN || "").trim();
   if (!token) return { ok: false, description: "Missing TELEGRAM_BOT_TOKEN" };
-  const baseUrl = (process.env.RENDER_EXTERNAL_URL || "[https://one-device-02.onrender.com](https://one-device-02.onrender.com)").replace(/\/$/, "");
-  const r = await fetch(`[https://api.telegram.org/bot$](https://api.telegram.org/bot$){token}/setWebhook`, {
+  const baseUrl = (process.env.RENDER_EXTERNAL_URL || DEFAULT_RENDER_URL).replace(/\/$/, "");
+  const r = await fetch(tgApiUrl(token, "setWebhook"), {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ url: `${baseUrl}/telegram-webhook` })
+    body: JSON.stringify({ url: baseUrl + "/telegram-webhook" })
   });
   return await r.json();
 }
