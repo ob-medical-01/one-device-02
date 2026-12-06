@@ -9,6 +9,61 @@ app.use(cors());
 app.use(express.json({ limit: "10mb" }));
 
 const DATA_FILE = path.join(__dirname, "device.json");
+const FIREBASE_DB_URL = "https://gm-quiz-bridge-default-rtdb.asia-southeast1.firebasedatabase.app";
+const TRIAL_DURATION_MS = 24 * 60 * 60 * 1000;
+const TRIAL_AI_LIMIT = 5;
+const TRIAL_MAX_QUESTIONS = 50;
+
+// === Helper: Firebase & Security ===
+function sanitizeKey(str) {
+  return String(str || "guest").trim().toLowerCase().replace(/[.#$\[\]\s\/]/g, "_");
+}
+
+function hashPass(pw) {
+  return crypto.createHash("sha256").update(String(pw || "")).digest("hex");
+}
+
+function todayYMD() {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+}
+
+async function fbGet(pathStr) {
+  try {
+    const r = await fetch(`${FIREBASE_DB_URL}/${pathStr}.json`);
+    if (!r.ok) return null;
+    return await r.json();
+  } catch (e) {
+    return null;
+  }
+}
+
+async function fbSet(pathStr, data) {
+  await fetch(`${FIREBASE_DB_URL}/${pathStr}.json`, {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(data)
+  });
+}
+
+async function fbPatch(pathStr, data) {
+  await fetch(`${FIREBASE_DB_URL}/${pathStr}.json`, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(data)
+  });
+}
+
+async function sendTelegramText(text) {
+  const token = (process.env.TELEGRAM_BOT_TOKEN || "").trim();
+  const chatId = (process.env.TELEGRAM_CHAT_ID || "").trim();
+  if (!token || !chatId) return;
+  await fetch(`https://api.telegram.org/bot${token}/sendMessage`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ chat_id: chatId, text })
+  }).catch(() => {});
+}
 
 // === Helper: ចាប់យកប្រភេទ Device និង Browser ===
 function parseUserAgent(ua) {
@@ -63,7 +118,7 @@ function saveDB(data) {
   fs.writeFileSync(DATA_FILE, JSON.stringify(data, null, 2));
 }
 
-// === USERS CONFIG ===
+// === USERS CONFIG (រក្សាទុកគ្រប់គណនីដើមទាំងអស់ ១០០%) ===
 const USERS = [
   { username: "Yuos_chamroeun", password: "chamroeun@2025", startDate: "2025-11-11", durationDays: 1200 },
   { username: "Soma", password: "soma@2025", startDate: "2025-11-11", durationDays: 1200 },
@@ -103,7 +158,7 @@ const USERS = [
   { username: "Chandara", password: "dara@2025", startDate: "2025-11-11", durationDays: 1200 },
   { username: "Kimleng", password: "kimleng@2025", startDate: "2025-11-11", durationDays: 1200 },
   { username: "Lyheang", password: "lyheang@2025", startDate: "2025-11-11", durationDays: 1200 },
-  
+
   { username: "Seavmey", password: "seavmey@2025", startDate: "2025-11-11", durationDays: 1200 },
   { username: "Sokhethida", password: "thida@2025", startDate: "2025-11-11", durationDays: 1200 },
   { username: "Sokla", password: "sokla@2025", startDate: "2025-11-11", durationDays: 1000 },
@@ -127,7 +182,7 @@ const USERS = [
   { username: "Sothynorom", password: "rom@151225", startDate: "2025-11-15", durationDays: 1200 },
   { username: "Ponareay", password: "nareay@151225", startDate: "2025-11-15", durationDays: 1200 },
   { username: "Dalin", password: "dalin@151225", startDate: "2025-11-15", durationDays: 1200 },
-  { username: "Lina", password: "na@151225", startDate: "2025-11-15", durationDays: 1200},
+  { username: "Lina", password: "na@151225", startDate: "2025-11-15", durationDays: 1200 },
   { username: "Savuth", password: "savuth@151225", startDate: "2025-11-15", durationDays: 1200 },
   { username: "Makara", password: "makara@151225", startDate: "2025-11-15", durationDays: 1200 },
   { username: "Seavmey", password: "mey@151225", startDate: "2025-11-15", durationDays: 1200 },
@@ -160,116 +215,111 @@ const USERS = [
   { username: "Chheang", password: "Chheang7272", startDate: "2026-1-28", durationDays: 1200 },
   { username: "Keyla", password: "262626", startDate: "2026-2-3", durationDays: 366 },
   { username: "Sokchan", password: "chan@168", startDate: "2026-2-3", durationDays: 1200 },
-  { username: "Puthea", password: "puthea@168", startDate: "2026-2-3", durationDays: 200},
-  { username: "Vandy", password: "vandy@1280", startDate: "2026-2-3", durationDays: 168},
-  { username: "Smile", password: "Smile@12345", startDate: "2026-2-14", durationDays: 168},
-  { username: "K.Malin", password: "840876", startDate: "2026-2-21", durationDays: 1200},
-  { username: "Malin.K", password: "113268", startDate: "2026-2-21", durationDays: 1200},
-  { username: "Soksovannaro", password: "66664444@@", startDate: "2026-2-21", durationDays: 1200},
-  { username: "Lyheng", password: "1", startDate: "2026-2-21", durationDays: 600},
-  { username: "Uonsroem", password: "060820", startDate: "2026-2-21", durationDays: 365},
-  { username: "HENGSOKLIN", password: "448899", startDate: "2026-2-21", durationDays: 1200},
-  { username: "Thanphakdei", password: "Thanphakdei15", startDate: "2026-2-22", durationDays: 366},
-  { username: "Chuncheu", password: "cheu@9999", startDate: "2026-2-22", durationDays: 1300},
-  { username: "SeangE1", password: "E@9999", startDate: "2026-2-22", durationDays: 1200},
-  { username: "SeangE2", password: "E@9999", startDate: "2026-2-22", durationDays: 1200},
-  { username: "VONG123", password: "vong123", startDate: "2026-2-22", durationDays: 600},
-  { username: "Vann_Sotheara", password: "Sotheara16", startDate: "2026-2-22", durationDays: 600},
-  { username: "Cheataso", password: "22datefeb2k26kh", startDate: "2026-2-22", durationDays: 600},
-  { username: "Min_Soeurn", password: "LOVEYOU", startDate: "2026-2-22", durationDays: 600},
-  { username: "BLOOD", password: "R078688892k", startDate: "2026-2-22", durationDays: 600},
-  { username: "Dara", password: "1989", startDate: "2026-2-25", durationDays: 900},
-  { username: "Jesa", password: "jesa178", startDate: "2026-3-03", durationDays: 366},
-  { username: "Semsarith", password: "Babymilo123", startDate: "2026-3-03", durationDays: 400},
-  { username: "Phea", password: "phea168", startDate: "2026-3-03", durationDays: 390},
-  { username: "HeangphonMD10", password: "Phon@168", startDate: "2026-4-03", durationDays: 366},
-  { username: "2HeangphonMD10", password: "Phon@168", startDate: "2026-4-03", durationDays: 366},
-  { username: "3HeangphonMD10", password: "Phon@168", startDate: "2026-4-03", durationDays: 366},
-  { username: "Vannak1", password: "Nak168168", startDate: "2026-4-03", durationDays: 366},
-  { username: "Vannak2", password: "Nak168168", startDate: "2026-4-03", durationDays: 366},
-  { username: "Phearun168", password: "Phearun$168", startDate: "2026-4-03", durationDays: 366},
-  { username: "Lormengkorng33", password: "3", startDate: "2026-4-03", durationDays: 366},
-  { username: "Regina", password: "Regina1017", startDate: "2026-5-03", durationDays: 1200},
-  { username: "Kosalsen111", password: "11223344", startDate: "2026-5-03", durationDays: 366},
-  { username: "Mengleang", password: "leang12345", startDate: "2026-16-03", durationDays: 366},
-  { username: "Laydavin", password: "1314925", startDate: "2026-16-03", durationDays: 366},
-  { username: "samloth168L9", password: "sean55@", startDate: "2026-18-03", durationDays: 366},
-  { username: "vouchleng22", password: "Leng22", startDate: "2026-23-03", durationDays: 600},
-  { username: "Mony02", password: "MonyMD10", startDate: "2026-24-03", durationDays: 367},
-  { username: "Phut", password: "PhutMD10", startDate: "2026-24-03", durationDays: 366},
-  { username: "THUL.YEN", password: "19.23.19", startDate: "2026-24-03", durationDays: 366},
-  { username: "Chheng.theng", password: "2233", startDate: "2026-25-03", durationDays: 366},
-  { username: "Dakhid168", password: "Khid168", startDate: "2026-26-03", durationDays: 366},
-  { username: "Khenchanthou", password: "a12345678", startDate: "2026-26-03", durationDays: 366},
-  { username: "Sokreaksmey", password: "Smey1994", startDate: "2026-28-03", durationDays: 366},
-  { username: "Chanbopha", password: "bopha123", startDate: "2026-28-03", durationDays: 367},
-  { username: "Say", password: "saysay@98", startDate: "2026-28-03", durationDays: 600},
-  { username: "Visalkim", password: "010822", startDate: "2026-28-03", durationDays: 367},
-  { username: "Chhorn.Sokay", password: "apple009", startDate: "2026-28-03", durationDays: 367},
-  { username: "David12", password: "David1217", startDate: "2026-03-04", durationDays: 90},
-  { username: "Exam26", password: "54321", startDate: "2026-07-04", durationDays: 367},
-  { username: "Heakbunheang", password: "heang123", startDate: "2026-13-04", durationDays: 90},
-  { username: "Mony", password: "Keamony21", startDate: "2026-28-04", durationDays: 367},
-  { username: "soklyr", password: "sokly@#$123", startDate: "2026-19-05", durationDays: 367},
-  { username: "KwangNak", password: "230499", startDate: "2026-20-05", durationDays: 367},
-  { username: "Sokla2", password: "31071999", startDate: "2026-20-05", durationDays: 367},
-  { username: "Sorin", password: "sorin9999", startDate: "2026-23-05", durationDays: 367},
-  { username: "Raksmey", password: "raksmey99", startDate: "2026-23-05", durationDays: 3},
-  { username: "Longpheng", password: "pheng168", startDate: "2026-26-05", durationDays: 367},
-  { username: "Nhemchenda", password: "Chendaa15@", startDate: "2026-28-05", durationDays: 367},
-  { username: "Chansey12@V", password: "Chan12&$", startDate: "2026-28-05", durationDays: 367},
-  { username: "ChincheaCheatta", password: "Cheatta78", startDate: "2026-28-05", durationDays: 367},
-  { username: "KongSovathpanha", password: "Panha", startDate: "2026-28-05", durationDays: 367},
-  { username: "Brokh", password: "Brokh2211", startDate: "2026-29-05", durationDays: 367},
-  { username: "Bilaka", password: "heaty140301", startDate: "2026-29-05", durationDays: 367},
-  { username: "Kaknika", password: "kaknika12", startDate: "2026-01-06", durationDays: 367},
-  { username: "Sethaka", password: "ka1403", startDate: "2026-02-06", durationDays: 834},
-  { username: "Menglong", password: "12345", startDate: "2026-07-06", durationDays: 367},
-  { username: "Kimlay", password: "lay123", startDate: "2026-09-06", durationDays: 367},
-  { username: "Sothyrak", password: "Sothyrak123456", startDate: "2026-24-06", durationDays: 367},
-  { username: "LyNa", password: "Lyna200497", startDate: "2026-25-06", durationDays: 457},
-  { username: "Simnatt", password: "570033", startDate: "2026-06-07", durationDays: 367},
-  { username: "Yoeurtyen", password: "Yen0709", startDate: "2026-06-07", durationDays: 367},
-  { username: "Uklonghor", password: "848550", startDate: "2026-07-07", durationDays: 367},
-  { username: "Seyha", password: "@seyha999", startDate: "2026-07-07", durationDays: 367},
-  { username: "Bunheang", password: "heang168", startDate: "2026-08-07", durationDays: 367},
-  { username: "Sovannarom", password: "7344440", startDate: "2026-08-07", durationDays: 367},
-  { username: "Pengse", password: "123456", startDate: "2026-13-07", durationDays: 367},
-  { username: "laysreynich", password: "123456789", startDate: "2026-15-07", durationDays: 367},
-  { username: "Chamroeun2", password: "chomroeun03/11/1993", startDate: "2026-15-07", durationDays: 367},
-  { username: "Chanreaksmey", password: "mey#2025", startDate: "2026-17-07", durationDays: 367},
-  { username: "Lonponleu", password: "Leu9999", startDate: "2026-17-07", durationDays: 367},
-  { username: "Virakyut", password: "yut168", startDate: "2026-20-07", durationDays: 367},
-  { username: "Lyminh", password: "minh168", startDate: "2026-21-07", durationDays: 367},
-  { username: "Veasna", password: "211220", startDate: "2026-06-08", durationDays: 367},
-  { username: "Lyboromey", password: "mey12345", startDate: "2026-20-08", durationDays: 367},
-  { username: "SOEURAVY", password: "300594", startDate: "2026-27-08", durationDays: 367},
-  { username: "oung_ekreach", password: "20010719", startDate: "2026-03-09", durationDays: 367},
-  { username: "Soksovannaro168", password: "168168@@", startDate: "2026-09-09", durationDays: 367},
-  { username: "Sreypau", password: "Sreypau", startDate: "2026-24-09", durationDays: 367},
-  { username: "Rath", password: "rath@2026", startDate: "2026-21-10", durationDays: 367},
-  { username: "Measpisey", password: "pisey@2026", startDate: "2026-21-10", durationDays: 367},
-  { username: "Panha", password: "1808", startDate: "2026-18-11", durationDays: 367},
+  { username: "Puthea", password: "puthea@168", startDate: "2026-2-3", durationDays: 200 },
+  { username: "Vandy", password: "vandy@1280", startDate: "2026-2-3", durationDays: 168 },
+  { username: "Smile", password: "Smile@12345", startDate: "2026-2-14", durationDays: 168 },
+  { username: "K.Malin", password: "840876", startDate: "2026-2-21", durationDays: 1200 },
+  { username: "Malin.K", password: "113268", startDate: "2026-2-21", durationDays: 1200 },
+  { username: "Soksovannaro", password: "66664444@@", startDate: "2026-2-21", durationDays: 1200 },
+  { username: "Lyheng", password: "1", startDate: "2026-2-21", durationDays: 600 },
+  { username: "Uonsroem", password: "060820", startDate: "2026-2-21", durationDays: 365 },
+  { username: "HENGSOKLIN", password: "448899", startDate: "2026-2-21", durationDays: 1200 },
+  { username: "Thanphakdei", password: "Thanphakdei15", startDate: "2026-2-22", durationDays: 366 },
+  { username: "Chuncheu", password: "cheu@9999", startDate: "2026-2-22", durationDays: 1300 },
+  { username: "SeangE1", password: "E@9999", startDate: "2026-2-22", durationDays: 1200 },
+  { username: "SeangE2", password: "E@9999", startDate: "2026-2-22", durationDays: 1200 },
+  { username: "VONG123", password: "vong123", startDate: "2026-2-22", durationDays: 600 },
+  { username: "Vann_Sotheara", password: "Sotheara16", startDate: "2026-2-22", durationDays: 600 },
+  { username: "Cheataso", password: "22datefeb2k26kh", startDate: "2026-2-22", durationDays: 600 },
+  { username: "Min_Soeurn", password: "LOVEYOU", startDate: "2026-2-22", durationDays: 600 },
+  { username: "BLOOD", password: "R078688892k", startDate: "2026-2-22", durationDays: 600 },
+  { username: "Dara", password: "1989", startDate: "2026-2-25", durationDays: 900 },
+  { username: "Jesa", password: "jesa178", startDate: "2026-3-03", durationDays: 366 },
+  { username: "Semsarith", password: "Babymilo123", startDate: "2026-3-03", durationDays: 400 },
+  { username: "Phea", password: "phea168", startDate: "2026-3-03", durationDays: 390 },
+  { username: "HeangphonMD10", password: "Phon@168", startDate: "2026-4-03", durationDays: 366 },
+  { username: "2HeangphonMD10", password: "Phon@168", startDate: "2026-4-03", durationDays: 366 },
+  { username: "3HeangphonMD10", password: "Phon@168", startDate: "2026-4-03", durationDays: 366 },
+  { username: "Vannak1", password: "Nak168168", startDate: "2026-4-03", durationDays: 366 },
+  { username: "Vannak2", password: "Nak168168", startDate: "2026-4-03", durationDays: 366 },
+  { username: "Phearun168", password: "Phearun$168", startDate: "2026-4-03", durationDays: 366 },
+  { username: "Lormengkorng33", password: "3", startDate: "2026-4-03", durationDays: 366 },
+  { username: "Regina", password: "Regina1017", startDate: "2026-5-03", durationDays: 1200 },
+  { username: "Kosalsen111", password: "11223344", startDate: "2026-5-03", durationDays: 366 },
+  { username: "Mengleang", password: "leang12345", startDate: "2026-16-03", durationDays: 366 },
+  { username: "Laydavin", password: "1314925", startDate: "2026-16-03", durationDays: 366 },
+  { username: "samloth168L9", password: "sean55@", startDate: "2026-18-03", durationDays: 366 },
+  { username: "vouchleng22", password: "Leng22", startDate: "2026-23-03", durationDays: 600 },
+  { username: "Mony02", password: "MonyMD10", startDate: "2026-24-03", durationDays: 367 },
+  { username: "Phut", password: "PhutMD10", startDate: "2026-24-03", durationDays: 366 },
+  { username: "THUL.YEN", password: "19.23.19", startDate: "2026-24-03", durationDays: 366 },
+  { username: "Chheng.theng", password: "2233", startDate: "2026-25-03", durationDays: 366 },
+  { username: "Dakhid168", password: "Khid168", startDate: "2026-26-03", durationDays: 366 },
+  { username: "Khenchanthou", password: "a12345678", startDate: "2026-26-03", durationDays: 366 },
+  { username: "Sokreaksmey", password: "Smey1994", startDate: "2026-28-03", durationDays: 366 },
+  { username: "Chanbopha", password: "bopha123", startDate: "2026-28-03", durationDays: 367 },
+  { username: "Say", password: "saysay@98", startDate: "2026-28-03", durationDays: 600 },
+  { username: "Visalkim", password: "010822", startDate: "2026-28-03", durationDays: 367 },
+  { username: "Chhorn.Sokay", password: "apple009", startDate: "2026-28-03", durationDays: 367 },
+  { username: "David12", password: "David1217", startDate: "2026-03-04", durationDays: 90 },
+  { username: "Exam26", password: "54321", startDate: "2026-07-04", durationDays: 367 },
+  { username: "Heakbunheang", password: "heang123", startDate: "2026-13-04", durationDays: 90 },
+  { username: "Mony", password: "Keamony21", startDate: "2026-28-04", durationDays: 367 },
+  { username: "soklyr", password: "sokly@#$123", startDate: "2026-19-05", durationDays: 367 },
+  { username: "KwangNak", password: "230499", startDate: "2026-20-05", durationDays: 367 },
+  { username: "Sokla2", password: "31071999", startDate: "2026-20-05", durationDays: 367 },
+  { username: "Sorin", password: "sorin9999", startDate: "2026-23-05", durationDays: 367 },
+  { username: "Raksmey", password: "raksmey99", startDate: "2026-23-05", durationDays: 3 },
+  { username: "Longpheng", password: "pheng168", startDate: "2026-26-05", durationDays: 367 },
+  { username: "Nhemchenda", password: "Chendaa15@", startDate: "2026-28-05", durationDays: 367 },
+  { username: "Chansey12@V", password: "Chan12&$", startDate: "2026-28-05", durationDays: 367 },
+  { username: "ChincheaCheatta", password: "Cheatta78", startDate: "2026-28-05", durationDays: 367 },
+  { username: "KongSovathpanha", password: "Panha", startDate: "2026-28-05", durationDays: 367 },
+  { username: "Brokh", password: "Brokh2211", startDate: "2026-29-05", durationDays: 367 },
+  { username: "Bilaka", password: "heaty140301", startDate: "2026-29-05", durationDays: 367 },
+  { username: "Kaknika", password: "kaknika12", startDate: "2026-01-06", durationDays: 367 },
+  { username: "Sethaka", password: "ka1403", startDate: "2026-02-06", durationDays: 834 },
+  { username: "Menglong", password: "12345", startDate: "2026-07-06", durationDays: 367 },
+  { username: "Kimlay", password: "lay123", startDate: "2026-09-06", durationDays: 367 },
+  { username: "Sothyrak", password: "Sothyrak123456", startDate: "2026-24-06", durationDays: 367 },
+  { username: "LyNa", password: "Lyna200497", startDate: "2026-25-06", durationDays: 457 },
+  { username: "Simnatt", password: "570033", startDate: "2026-06-07", durationDays: 367 },
+  { username: "Yoeurtyen", password: "Yen0709", startDate: "2026-06-07", durationDays: 367 },
+  { username: "Uklonghor", password: "848550", startDate: "2026-07-07", durationDays: 367 },
+  { username: "Seyha", password: "@seyha999", startDate: "2026-07-07", durationDays: 367 },
+  { username: "Bunheang", password: "heang168", startDate: "2026-08-07", durationDays: 367 },
+  { username: "Sovannarom", password: "7344440", startDate: "2026-08-07", durationDays: 367 },
+  { username: "Pengse", password: "123456", startDate: "2026-13-07", durationDays: 367 },
+  { username: "laysreynich", password: "123456789", startDate: "2026-15-07", durationDays: 367 },
+  { username: "Chamroeun2", password: "chomroeun03/11/1993", startDate: "2026-15-07", durationDays: 367 },
+  { username: "Chanreaksmey", password: "mey#2025", startDate: "2026-17-07", durationDays: 367 },
+  { username: "Lonponleu", password: "Leu9999", startDate: "2026-17-07", durationDays: 367 },
+  { username: "Virakyut", password: "yut168", startDate: "2026-20-07", durationDays: 367 },
+  { username: "Lyminh", password: "minh168", startDate: "2026-21-07", durationDays: 367 },
+  { username: "Veasna", password: "211220", startDate: "2026-06-08", durationDays: 367 },
+  { username: "Lyboromey", password: "mey12345", startDate: "2026-20-08", durationDays: 367 },
+  { username: "SOEURAVY", password: "300594", startDate: "2026-27-08", durationDays: 367 },
+  { username: "oung_ekreach", password: "20010719", startDate: "2026-03-09", durationDays: 367 },
+  { username: "Soksovannaro168", password: "168168@@", startDate: "2026-09-09", durationDays: 367 },
+  { username: "Sreypau", password: "Sreypau", startDate: "2026-24-09", durationDays: 367 },
+  { username: "Rath", password: "rath@2026", startDate: "2026-21-10", durationDays: 367 },
+  { username: "Measpisey", password: "pisey@2026", startDate: "2026-21-10", durationDays: 367 },
+  { username: "Panha", password: "1808", startDate: "2026-18-11", durationDays: 367 },
 
-  { username: "Sopheap_pheakdey", password: "Pheakdey@2020", startDate: "2026-29-11", durationDays: 367},
-  
+  { username: "Sopheap_pheakdey", password: "Pheakdey@2020", startDate: "2026-29-11", durationDays: 367 },
+
   //----Renew Account-----
   { username: "Reovan", password: "sovan@2025", startDate: "2025-11-11", durationDays: 1100 },
   { username: "Sovan", password: "sovan@2025", startDate: "2025-11-11", durationDays: 1100 },
-  { username: "Sovan", password: "11112222", startDate: "2026-20-11", durationDays: 800},
+  { username: "Sovan", password: "11112222", startDate: "2026-20-11", durationDays: 800 },
 
   //------laboratory accounts-----
   { username: "Test", password: "test@2026", startDate: "2026-29-05", durationDays: 3 },
   { username: "Test02", password: "Smey1994", startDate: "2026-01-08", durationDays: 30 },
 
-//------Test accounts-----
-  { username: "Test", password: "33339999", startDate: "2026-05-12", durationDays:  30},
+  //------Test accounts-----
+  { username: "Test", password: "33339999", startDate: "2026-05-12", durationDays: 30 },
   { username: "Test02", password: "123456", startDate: "2026-05-12", durationDays: 30 }
-
-
-
-
-  
 ];
 
 // === Initialize Users ===
@@ -331,19 +381,48 @@ function expireTimestamp(user) {
   return start + user.durationDays * 24 * 60 * 60 * 1000;
 }
 
-// === LOGIN ROUTE ===
-app.post("/login", (req, res) => {
+// === LOGIN ROUTE (គាំទ្រទាំងគណនីចាស់ USERS និងគណនីទិញ Online ថ្មីក្នុង Firebase) ===
+app.post("/login", async (req, res) => {
   const { username, password, deviceId } = req.body || {};
   if (!username || !password || !deviceId)
     return res.json({ success: false, message: "Missing inputs" });
 
   const db = loadDB();
   const key = getUserKey(username, password);
+
+  // ពិនិត្យគណនីទិញ Online ឬបន្តសុពលភាពថ្មីពី Firebase (មិនប៉ះពាល់ USERS ចាស់ទេ)
+  const cleanUserKey = sanitizeKey(username);
+  const paidUser = await fbGet(`paid_users/${cleanUserKey}`);
+  if (paidUser && paidUser.passwordHash === hashPass(password)) {
+    if (!db.users[key]) {
+      db.users[key] = {
+        username: paidUser.username,
+        password: password,
+        deviceId: null,
+        sessionToken: null,
+        status: "logged_out",
+        waitingDevice: null,
+        requestId: null,
+        declineMessage: null,
+        lastActive: 0,
+        startDate: paidUser.startDate,
+        durationDays: paidUser.durationDays || 365,
+        lastUrl: null,
+        deviceInfo: null,
+        pendingDeviceInfo: null
+      };
+    } else {
+      db.users[key].startDate = paidUser.startDate;
+      db.users[key].durationDays = paidUser.durationDays || 365;
+    }
+    saveDB(db);
+  }
+
   const user = db.users[key];
 
   // បើរកមិនឃើញគូ Username + Password ទេ ពិនិត្យមើលថាតើ Username មានឬអត់ ដើម្បីបង្ហាញ Message ឲ្យត្រឹមត្រូវ
   if (!user) {
-    const usernameExists = Object.values(db.users).some(u => u.username === username);
+    const usernameExists = Object.values(db.users).some(u => u.username === username) || !!paidUser;
     if (!usernameExists) {
       return res.json({ success: false, message: "Invalid username" });
     }
@@ -383,9 +462,9 @@ app.post("/login", (req, res) => {
     user.deviceInfo = currentDeviceInfo;
     user.status = "active";
     saveDB(db);
-    return res.json({ 
-      success: true, 
-      token: user.sessionToken, 
+    return res.json({
+      success: true,
+      token: user.sessionToken,
       expireAt: expireTimestamp(user),
       lastUrl: user.lastUrl
     });
@@ -397,9 +476,9 @@ app.post("/login", (req, res) => {
     user.deviceInfo = currentDeviceInfo;
     user.status = "active";
     saveDB(db);
-    return res.json({ 
-      success: true, 
-      token: user.sessionToken, 
+    return res.json({
+      success: true,
+      token: user.sessionToken,
       expireAt: expireTimestamp(user),
       lastUrl: user.lastUrl
     });
@@ -428,15 +507,13 @@ app.post("/update-progress", (req, res) => {
   const db = loadDB();
   const user = findUserByUsernameAndToken(db, username, token);
 
-  // Security check: Match username & token
   if (user) {
     user.lastUrl = url;
     user.lastActive = Date.now();
     saveDB(db);
     return res.json({ success: true });
   }
-  
-  // បើ Token ខុស (មានអ្នក Login ចូល Device ផ្សេង) បញ្ជាឲ្យ Logout ភ្លាមៗ
+
   return res.json({ success: false, forceLogout: true, message: "Invalid token" });
 });
 
@@ -461,7 +538,6 @@ app.post("/check-requests", (req, res) => {
     return res.json({ hasRequest: false });
   }
 
-  // ប្រសិនបើមានបញ្ជូន token មក តែរកមិនឃើញគណនីដែលត្រូវនឹង token នោះទេ បញ្ជាឲ្យ Logout
   if (username && token) {
     return res.json({ success: false, forceLogout: true, message: "Invalid token" });
   }
@@ -474,7 +550,6 @@ app.post("/approve", (req, res) => {
   const { username, requestId } = req.body;
 
   const db = loadDB();
-  // ស្វែងរកតាម username និង requestId ដើម្បីច្បាស់ថាចំគណនីដែលកំពុងស្នើសុំពិតប្រាកដ
   const user = Object.values(db.users).find(
     u => u.username === username && u.requestId === requestId
   );
@@ -499,7 +574,6 @@ app.post("/decline", (req, res) => {
   const { username, requestId } = req.body;
 
   const db = loadDB();
-  // រកគណនីដែលកំពុងមាន status "pending" របស់ username នោះ (ឬផ្ទៀង requestId បើមាន)
   const user = Object.values(db.users).find(
     u => u.username === username && (requestId ? u.requestId === requestId : u.status === "pending")
   );
@@ -565,24 +639,125 @@ setInterval(() => {
   if (updateNeeded) saveDB(db);
 }, 60000);
 
-const PORT = process.env.PORT || 3000;
-
-
-
-
-
-
-
-
-app.post("/ai-explain", async (req, res) => {
+/* ========================================================= */
+/* ១. FREE TRIAL LOGIN (២៤ ម៉ោង | ៥០ សំណួរដំបូង | AI ៥ ដង)   */
+/* ========================================================= */
+app.post("/trial-login", async (req, res) => {
   try {
-    const { question, correct, incorrect } = req.body;
-    const apiKey = (process.env.GEMINI_API_KEY || "").trim();
-    if (!apiKey) {
-      return res.status(500).json({ success: false, message: "មិនទាន់បានដាក់ GEMINI_API_KEY ក្នុង Render Environment ទេ!" });
+    const { name, contact, deviceId } = req.body || {};
+    if (!deviceId) return res.json({ success: false, message: "Missing deviceId" });
+
+    const devKey = sanitizeKey(deviceId);
+    const existing = await fbGet(`trial_devices/${devKey}`);
+    const now = Date.now();
+
+    if (existing) {
+      if (now >= existing.expireAt) {
+        return res.json({
+          success: false,
+          trialExpired: true,
+          message: "ឧបករណ៍នេះបានប្រើប្រាស់ការសាកល្បង ២៤ ម៉ោងរួចហើយ! សូមទិញគណនីពេញ ($5/ឆ្នាំ) ដើម្បីបន្តការសិក្សា។"
+        });
+      }
+      return res.json({
+        success: true,
+        isTrial: true,
+        name: existing.name || "Guest",
+        expireAt: existing.expireAt,
+        aiUsed: existing.aiUsed || 0,
+        aiLimit: TRIAL_AI_LIMIT,
+        maxQuestions: TRIAL_MAX_QUESTIONS
+      });
     }
 
-    const prompt = `អ្នកគឺជាសាស្ត្រាចារ្យវេជ្ជសាស្ត្រជំនាញត្រៀមប្រឡងថ្នាក់ជាតិកម្ពុជា។
+    if (!name || !contact) {
+      return res.json({ success: false, message: "សូមបំពេញឈ្មោះ និងលេខទូរស័ព្ទ/Telegram ជាមុនសិន!" });
+    }
+
+    const expireAt = now + TRIAL_DURATION_MS;
+    const trialRecord = {
+      deviceId,
+      name: String(name).trim(),
+      contact: String(contact).trim(),
+      startedAt: now,
+      expireAt,
+      aiUsed: 0,
+      usedQIds: []
+    };
+    await fbSet(`trial_devices/${devKey}`, trialRecord);
+
+    sendTelegramText(`🎁 មានអ្នកចូលសាកល្បងថ្មី (Free Trial 24h)\n👤 ឈ្មោះ៖ ${trialRecord.name}\n📱 ទំនាក់ទំនង៖ ${trialRecord.contact}`);
+
+    return res.json({
+      success: true,
+      isTrial: true,
+      name: trialRecord.name,
+      expireAt,
+      aiUsed: 0,
+      aiLimit: TRIAL_AI_LIMIT,
+      maxQuestions: TRIAL_MAX_QUESTIONS
+    });
+  } catch (e) {
+    return res.status(500).json({ success: false, message: e.message });
+  }
+});
+
+/* ========================================================= */
+/* ២. AI EXPLAIN (ដែន AI ៥ ដងសម្រាប់ Trial | ឥតកំណត់សម្រាប់ User) */
+/* ========================================================= */
+app.post("/ai-explain", async (req, res) => {
+  try {
+    const { question, correct, incorrect, isTrial, deviceId, qId } = req.body;
+    let trialRecord = null;
+    let devKey = null;
+
+    if (isTrial) {
+      if (!deviceId) {
+        return res.status(403).json({ success: false, requireUpgrade: true, message: "មិនស្គាល់ឧបករណ៍សាកល្បង!" });
+      }
+      devKey = sanitizeKey(deviceId);
+      trialRecord = await fbGet(`trial_devices/${devKey}`);
+      if (!trialRecord || Date.now() >= trialRecord.expireAt) {
+        return res.status(403).json({
+          success: false,
+          requireUpgrade: true,
+          message: "អស់ម៉ោងសាកល្បង ២៤ ម៉ោងហើយ! សូមទិញគណនីពេញ ($5/ឆ្នាំ) ដើម្បីប្រើប្រាស់បន្ត។"
+        });
+      }
+      const usedIds = Array.isArray(trialRecord.usedQIds) ? trialRecord.usedQIds : [];
+      const alreadyOpenedThisQ = qId && usedIds.includes(qId);
+      if (!alreadyOpenedThisQ && (trialRecord.aiUsed || 0) >= TRIAL_AI_LIMIT) {
+        return res.status(403).json({
+          success: false,
+          requireUpgrade: true,
+          aiLimitReached: true,
+          aiUsed: trialRecord.aiUsed || TRIAL_AI_LIMIT,
+          aiLimit: TRIAL_AI_LIMIT,
+          message: "អ្នកបានប្រើ AI សាកល្បងគ្រប់ ៥ ដងហើយ! សូមទិញគណនីពេញ ($5/ឆ្នាំ) ដើម្បីប្រើ AI ដោយគ្មានដែនកំណត់។"
+        });
+      }
+    }
+
+    // ពិនិត្យ Firebase Cache មុន (ដើម្បីសន្សំ Quota និងលឿន)
+    let resultData = null;
+    if (qId) {
+      const cached = await fbGet(`ai_explanations/${sanitizeKey(qId)}`);
+      if (cached && cached.explanation && cached.explanation !== "មិនអាចបង្កើតការពន្យល់បានទេ។") {
+        resultData = {
+          keywords: Array.isArray(cached.keywords) ? cached.keywords : [],
+          explanation: cached.explanation
+        };
+      }
+    }
+
+    // បើមិនទាន់មានក្នុង Cache ទេ ទើបហៅ Gemini API
+    if (!resultData) {
+      const apiKey = (process.env.GEMINI_API_KEY || "").trim();
+      if (!apiKey) {
+        return res.status(500).json({ success: false, message: "មិនទាន់បានដាក់ GEMINI_API_KEY ក្នុង Render Environment ទេ!" });
+      }
+
+      const prompt = `អ្នកគឺជាសាស្ត្រាចារ្យវេជ្ជសាស្ត្រជំនាញត្រៀមប្រឡងថ្នាក់ជាតិកម្ពុជា។
 សំណួរ៖ ${question}
 ចម្លើយត្រឹមត្រូវ៖ ${correct}
 ចម្លើយផ្សេងៗ៖ ${(incorrect || []).join(" | ")}
@@ -593,58 +768,282 @@ app.post("/ai-explain", async (req, res) => {
   "explanation": "ពន្យល់ខ្លីៗ ច្បាស់លាស់ ជាភាសាខ្មែរ អំពីមូលហេតុដែលចម្លើយត្រឹមត្រូវនោះត្រូវ និងប្រៀបធៀបសង្ខេបជាមួយចម្លើយខុស"
 }`;
 
-    const aiRes = await fetch(
-      `https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent?key=${apiKey}`,
-      {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          contents: [{ parts: [{ text: prompt }] }],
-          generationConfig: { responseMimeType: "application/json" }
-        })
+      const aiRes = await fetch(
+        `https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent?key=${apiKey}`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            contents: [{ parts: [{ text: prompt }] }],
+            generationConfig: { responseMimeType: "application/json" }
+          })
+        }
+      );
+
+      const data = await aiRes.json();
+      if (!aiRes.ok || data.error) {
+        return res.status(500).json({
+          success: false,
+          message: data?.error?.message || `Gemini API Error (HTTP ${aiRes.status})`
+        });
       }
-    );
 
-    const data = await aiRes.json();
+      let rawText = data?.candidates?.[0]?.content?.parts?.[0]?.text || "";
+      if (!rawText) {
+        return res.status(500).json({ success: false, message: "Gemini មិនបានបញ្ជូនអត្ថបទត្រឡប់មកវិញទេ។" });
+      }
+      rawText = rawText.replace(/^```json\s*/i, "").replace(/^```\s*/i, "").replace(/```$/i, "").trim();
 
-    // បើ Google API ត្រឡប់ Error មកវិញ បង្ហាញ Error ពិតប្រាកដភ្លាម (កុំឲ្យចេញពាក្យទទេ)
-    if (!aiRes.ok || data.error) {
-      return res.status(500).json({
-        success: false,
-        message: data?.error?.message || `Gemini API Error (HTTP ${aiRes.status})`
-      });
+      let parsed = {};
+      try {
+        parsed = JSON.parse(rawText);
+      } catch (parseErr) {
+        parsed = { keywords: [], explanation: rawText };
+      }
+
+      if (!parsed.explanation) {
+        return res.status(500).json({ success: false, message: "ទម្រង់ចម្លើយ AI មិនត្រឹមត្រូវ។" });
+      }
+
+      resultData = {
+        keywords: Array.isArray(parsed.keywords) ? parsed.keywords : [],
+        explanation: parsed.explanation
+      };
+
+      if (qId) {
+        fbSet(`ai_explanations/${sanitizeKey(qId)}`, { ...resultData, createdAt: Date.now() }).catch(() => {});
+      }
     }
 
-    let rawText = data?.candidates?.[0]?.content?.parts?.[0]?.text || "";
-    if (!rawText) {
-      return res.status(500).json({ success: false, message: "Gemini មិនបានបញ្ជូនអត្ថបទត្រឡប់មកវិញទេ។" });
+    // កាត់កូតា AI ១ ដងសម្រាប់គណនីសាកល្បង
+    let newAiUsed = null;
+    if (isTrial && trialRecord && devKey) {
+      const usedIds = Array.isArray(trialRecord.usedQIds) ? trialRecord.usedQIds : [];
+      if (!qId || !usedIds.includes(qId)) {
+        newAiUsed = (trialRecord.aiUsed || 0) + 1;
+        if (qId) usedIds.push(qId);
+        await fbPatch(`trial_devices/${devKey}`, { aiUsed: newAiUsed, usedQIds: usedIds });
+      } else {
+        newAiUsed = trialRecord.aiUsed || 0;
+      }
     }
 
-    // សម្អាត ```json ... ``` បើ AI មានភ្ជាប់មកជាមួយ
-    rawText = rawText.replace(/^```json\s*/i, "").replace(/^```\s*/i, "").replace(/```$/i, "").trim();
-
-    let parsed = {};
-    try {
-      parsed = JSON.parse(rawText);
-    } catch (parseErr) {
-      parsed = { keywords: [], explanation: rawText };
-    }
-
-    if (!parsed.explanation) {
-      return res.status(500).json({ success: false, message: "ទម្រង់ចម្លើយ AI មិនត្រឹមត្រូវ។" });
-    }
-
-    res.json({
+    return res.json({
       success: true,
-      keywords: Array.isArray(parsed.keywords) ? parsed.keywords : [],
-      explanation: parsed.explanation
+      keywords: resultData.keywords,
+      explanation: resultData.explanation,
+      aiUsed: newAiUsed,
+      aiLimit: isTrial ? TRIAL_AI_LIMIT : null
     });
   } catch (err) {
-    res.status(500).json({ success: false, message: err.message });
+    return res.status(500).json({ success: false, message: err.message });
   }
 });
 
+/* ========================================================= */
+/* ៣. បញ្ជូនវិក្កយបត្រ KHQR ទៅ Telegram Bot (Approve / Reject) */
+/* ========================================================= */
+app.post("/submit-payment", async (req, res) => {
+  try {
+    const { planType, username, password, contact, slipBase64 } = req.body || {};
+    const cleanUsername = String(username || "").trim();
+    const cleanPassword = String(password || "").trim();
+    const cleanContact = String(contact || "").trim();
 
+    if (!cleanUsername || !cleanPassword || !cleanContact || !slipBase64) {
+      return res.json({ success: false, message: "សូមបំពេញព័ត៌មាន និងបង្ហោះរូបភាពវិក្កយបត្រឲ្យបានគ្រប់គ្រាន់!" });
+    }
 
+    const userKey = sanitizeKey(cleanUsername);
+    const isRenew = planType === "renew";
+    const amountLabel = isRenew ? "$2 / ១ឆ្នាំ (បន្តសុពលភាព)" : "$5 / ១ឆ្នាំ (គណនីថ្មី)";
 
-app.listen(PORT, () => console.log("Backend running on port " + PORT));
+    // បើជាគណនីថ្មី ការពារកុំឲ្យជាន់ឈ្មោះ User ចាស់
+    if (!isRenew) {
+      const existsInStatic = USERS.some(u => sanitizeKey(u.username) === userKey);
+      const existsInPaid = await fbGet(`paid_users/${userKey}`);
+      if (existsInStatic || existsInPaid) {
+        return res.json({
+          success: false,
+          message: `Username "${cleanUsername}" មានអ្នកប្រើរួចហើយ! សូមដាក់ឈ្មោះផ្សេង (ឧ. ${cleanUsername}2026) ឬជ្រើសរើស «បន្តសុពលភាព» បើជាគណនីរបស់អ្នក។`
+        });
+      }
+    }
+
+    const botToken = (process.env.TELEGRAM_BOT_TOKEN || "").trim();
+    const chatId = (process.env.TELEGRAM_CHAT_ID || "").trim();
+    if (!botToken || !chatId) {
+      return res.status(500).json({ success: false, message: "មិនទាន់បានកំណត់ TELEGRAM_BOT_TOKEN ឬ TELEGRAM_CHAT_ID លើ Render ទេ!" });
+    }
+
+    const orderId = "ORD" + Date.now().toString().slice(-6) + Math.floor(Math.random() * 90 + 10);
+    const orderData = {
+      orderId,
+      planType: isRenew ? "renew" : "new",
+      amount: isRenew ? 2 : 5,
+      username: cleanUsername,
+      userKey,
+      passwordHash: hashPass(cleanPassword),
+      contact: cleanContact,
+      status: "pending",
+      createdAt: Date.now()
+    };
+    await fbSet(`payment_orders/${orderId}`, orderData);
+
+    // បម្លែង Base64 រូបវិក្កយបត្រ ផ្ញើទៅ Telegram Bot
+    const match = String(slipBase64).match(/^data:(image\/\w+);base64,(.+)$/);
+    const mime = match ? match[1] : "image/jpeg";
+    const imgBuf = Buffer.from(match ? match[2] : slipBase64, "base64");
+
+    const caption = [
+      `💳 ការបង់ប្រាក់ថ្មី #${orderId}`,
+      `📦 កញ្ចប់៖ ${amountLabel}`,
+      `👤 Username៖ ${cleanUsername}`,
+      `📱 ទំនាក់ទំនង៖ ${cleanContact}`,
+      `🕒 ថ្ងៃទី៖ ${todayYMD()}`,
+      ``,
+      `សូមផ្ទៀងផ្ទាត់សារធនាគារ រួចចុចប៊ូតុងខាងក្រោម៖`
+    ].join("\n");
+
+    const form = new FormData();
+    form.append("chat_id", chatId);
+    form.append("photo", new Blob([imgBuf], { type: mime }), `slip_${orderId}.jpg`);
+    form.append("caption", caption);
+    form.append("reply_markup", JSON.stringify({
+      inline_keyboard: [[
+        { text: "✅ Approve (បើកគណនីភ្លាម)", callback_data: `approve_order:${orderId}` },
+        { text: "❌ Reject (បដិសេធ)", callback_data: `reject_order:${orderId}` }
+      ]]
+    }));
+
+    const tgRes = await fetch(`[https://api.telegram.org/bot$](https://api.telegram.org/bot$){botToken}/sendPhoto`, {
+      method: "POST",
+      body: form
+    });
+    const tgJson = await tgRes.json();
+    if (!tgJson.ok) {
+      return res.status(500).json({ success: false, message: "Telegram Error: " + (tgJson.description || "Cannot send slip") });
+    }
+
+    return res.json({ success: true, orderId });
+  } catch (err) {
+    return res.status(500).json({ success: false, message: err.message });
+  }
+});
+
+/* ========================================================= */
+/* ៤. ពិនិត្យស្ថានភាព Order (Frontend Poll រៀងរាល់ ៣ វិនាទី)  */
+/* ========================================================= */
+app.get("/order-status/:orderId", async (req, res) => {
+  const order = await fbGet(`payment_orders/${sanitizeKey(req.params.orderId)}`);
+  if (!order) return res.json({ success: false, status: "not_found" });
+  return res.json({ success: true, status: order.status });
+});
+
+/* ========================================================= */
+/* ៥. TELEGRAM WEBHOOK (ទទួលការចុច Approve / Reject ១ ចុច)  */
+/* ========================================================= */
+app.post("/telegram-webhook", async (req, res) => {
+  try {
+    const cb = req.body?.callback_query;
+    if (!cb || !cb.data) return res.sendStatus(200);
+
+    const botToken = (process.env.TELEGRAM_BOT_TOKEN || "").trim();
+    const adminChatId = String(process.env.TELEGRAM_CHAT_ID || "").trim();
+    const senderChatId = String(cb.message?.chat?.id || "");
+
+    // អនុញ្ញាតតែ Admin ប៉ុណ្ណោះ
+    if (!botToken || senderChatId !== adminChatId) return res.sendStatus(200);
+
+    const [action, orderId] = cb.data.split(":");
+    if (!orderId) return res.sendStatus(200);
+
+    const orderKey = sanitizeKey(orderId);
+    const order = await fbGet(`payment_orders/${orderKey}`);
+    if (!order) {
+      await fetch(`[https://api.telegram.org/bot$](https://api.telegram.org/bot$){botToken}/answerCallbackQuery`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ callback_query_id: cb.id, text: "រកមិនឃើញ Order នេះទេ!" })
+      });
+      return res.sendStatus(200);
+    }
+
+    if (order.status !== "pending") {
+      await fetch(`[https://api.telegram.org/bot$](https://api.telegram.org/bot$){botToken}/answerCallbackQuery`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ callback_query_id: cb.id, text: `Order នេះបាន ${order.status} រួចហើយ!` })
+      });
+      return res.sendStatus(200);
+    }
+
+    let statusNotice = "";
+    if (action === "approve_order") {
+      await fbSet(`paid_users/${order.userKey}`, {
+        username: order.username,
+        passwordHash: order.passwordHash,
+        startDate: todayYMD(),
+        durationDays: 365,
+        contact: order.contact,
+        planType: order.planType,
+        updatedAt: Date.now()
+      });
+      await fbPatch(`payment_orders/${orderKey}`, { status: "approved", approvedAt: Date.now(), passwordHash: null });
+      statusNotice = "\n\n✅ បានអនុម័ត (APPROVED) — គណនីបើកប្រើប្រាស់ ១ ឆ្នាំរួចរាល់!";
+    } else if (action === "reject_order") {
+      await fbPatch(`payment_orders/${orderKey}`, { status: "rejected", rejectedAt: Date.now(), passwordHash: null });
+      statusNotice = "\n\n❌ បានបដិសេធ (REJECTED)";
+    }
+
+    await fetch(`[https://api.telegram.org/bot$](https://api.telegram.org/bot$){botToken}/editMessageCaption`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        chat_id: senderChatId,
+        message_id: cb.message.message_id,
+        caption: (cb.message.caption || "") + statusNotice,
+        reply_markup: { inline_keyboard: [] }
+      })
+    });
+
+    await fetch(`[https://api.telegram.org/bot$](https://api.telegram.org/bot$){botToken}/answerCallbackQuery`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        callback_query_id: cb.id,
+        text: action === "approve_order" ? "✅ បានបើកគណនីជោគជ័យ!" : "❌ បានបដិសេធ!"
+      })
+    });
+
+    res.sendStatus(200);
+  } catch (err) {
+    console.error("Telegram webhook error:", err);
+    res.sendStatus(200);
+  }
+});
+
+/* ========================================================= */
+/* ៦. ភ្ជាប់ Webhook ស្វ័យប្រវត្តិ                             */
+/* ========================================================= */
+async function registerTelegramWebhook() {
+  const token = (process.env.TELEGRAM_BOT_TOKEN || "").trim();
+  if (!token) return { ok: false, description: "Missing TELEGRAM_BOT_TOKEN" };
+  const baseUrl = (process.env.RENDER_EXTERNAL_URL || "[https://one-device-02.onrender.com](https://one-device-02.onrender.com)").replace(/\/$/, "");
+  const r = await fetch(`[https://api.telegram.org/bot$](https://api.telegram.org/bot$){token}/setWebhook`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ url: `${baseUrl}/telegram-webhook` })
+  });
+  return await r.json();
+}
+
+app.get("/setup-telegram", async (req, res) => {
+  res.json(await registerTelegramWebhook());
+});
+
+const PORT = process.env.PORT || 3000;
+app.listen(PORT, () => {
+  console.log("Backend running on port " + PORT);
+  registerTelegramWebhook().then(r => console.log("Telegram Webhook:", r)).catch(() => {});
+});
