@@ -333,7 +333,6 @@ const USERS = [
   const db = loadDB();
   if (!db.users) db.users = {};
 
-  // សម្អាត Key ចាស់ៗដែលគ្មានទម្រង់ username:::password ដើម្បីកុំឲ្យជាន់គ្នា
   for (const oldKey in db.users) {
     if (!oldKey.includes(":::")) {
       delete db.users[oldKey];
@@ -387,7 +386,7 @@ function expireTimestamp(user) {
   return start + user.durationDays * 24 * 60 * 60 * 1000;
 }
 
-// === LOGIN ROUTE (គាំទ្រទាំងគណនីចាស់ USERS និងគណនីទិញ Online ថ្មីក្នុង Firebase) ===
+// === LOGIN ROUTE (គាំទ្រទាំងគណនីចាស់ USERS, គណនីទិញ Online, និង Profile/Password ថ្មី) ===
 app.post("/login", async (req, res) => {
   const { username, password, deviceId } = req.body || {};
   if (!username || !password || !deviceId)
@@ -395,38 +394,51 @@ app.post("/login", async (req, res) => {
 
   const db = loadDB();
   const key = getUserKey(username, password);
-
-  // ពិនិត្យគណនីទិញ Online ឬបន្តសុពលភាពថ្មីពី Firebase (មិនប៉ះពាល់ USERS ចាស់ទេ)
   const cleanUserKey = sanitizeKey(username);
+
+  // ពិនិត្យមើលថា Username ចាស់ត្រូវបានប្តូរទៅឈ្មោះថ្មីហើយឬនៅ
+  const disabledInfo = await fbGet("disabled_usernames/" + cleanUserKey);
+  if (disabledInfo && disabledInfo.movedTo) {
+    return res.json({
+      success: false,
+      message: "Username នេះត្រូវបានផ្លាស់ប្តូរហើយ! សូមប្រើ Username ថ្មីរបស់អ្នក។"
+    });
+  }
+
+  // ពិនិត្យគណនីទិញ Online ឬគណនីដែលបានប្តូរ Profile/Password ក្នុង Firebase
   const paidUser = await fbGet("paid_users/" + cleanUserKey);
-  if (paidUser && paidUser.passwordHash === hashPass(password)) {
-    if (!db.users[key]) {
-      db.users[key] = {
-        username: paidUser.username,
-        password: password,
-        deviceId: null,
-        sessionToken: null,
-        status: "logged_out",
-        waitingDevice: null,
-        requestId: null,
-        declineMessage: null,
-        lastActive: 0,
-        startDate: paidUser.startDate,
-        durationDays: paidUser.durationDays || 365,
-        lastUrl: null,
-        deviceInfo: null,
-        pendingDeviceInfo: null
-      };
-    } else {
-      db.users[key].startDate = paidUser.startDate;
-      db.users[key].durationDays = paidUser.durationDays || 365;
+  if (paidUser) {
+    const inputHash = hashPass(password);
+    if (paidUser.passwordHash === inputHash) {
+      if (!db.users[key]) {
+        db.users[key] = {
+          username: paidUser.username,
+          password: password,
+          deviceId: null,
+          sessionToken: null,
+          status: "logged_out",
+          waitingDevice: null,
+          requestId: null,
+          declineMessage: null,
+          lastActive: 0,
+          startDate: paidUser.startDate,
+          durationDays: paidUser.durationDays || 365,
+          lastUrl: null,
+          deviceInfo: null,
+          pendingDeviceInfo: null
+        };
+      } else {
+        db.users[key].startDate = paidUser.startDate;
+        db.users[key].durationDays = paidUser.durationDays || 365;
+      }
+      saveDB(db);
+    } else if (paidUser.oldPasswordHash && paidUser.oldPasswordHash === inputHash) {
+      return res.json({ success: false, message: "Wrong password" });
     }
-    saveDB(db);
   }
 
   const user = db.users[key];
 
-  // បើរកមិនឃើញគូ Username + Password ទេ ពិនិត្យមើលថាតើ Username មានឬអត់ ដើម្បីបង្ហាញ Message ឲ្យត្រឹមត្រូវ
   if (!user) {
     const usernameExists = Object.values(db.users).some(u => u.username === username) || !!paidUser;
     if (!usernameExists) {
@@ -453,7 +465,6 @@ app.post("/login", async (req, res) => {
     return res.json({ success: false, isDeclined: true, message: msg });
   }
 
-  // ចាប់យក IP, Browser និង OS
   const ip = req.headers['x-forwarded-for']?.split(',')[0] || req.socket.remoteAddress || "Unknown IP";
   const ua = req.headers['user-agent'];
   const { browser, os } = parseUserAgent(ua);
@@ -744,7 +755,6 @@ app.post("/ai-explain", async (req, res) => {
       }
     }
 
-    // ពិនិត្យ Firebase Cache មុន (ដើម្បីសន្សំ Quota និងលឿន)
     let resultData = null;
     if (qId) {
       const cached = await fbGet("ai_explanations/" + sanitizeKey(qId));
@@ -756,7 +766,6 @@ app.post("/ai-explain", async (req, res) => {
       }
     }
 
-    // បើមិនទាន់មានក្នុង Cache ទេ ទើបហៅ Gemini API
     if (!resultData) {
       const apiKey = (process.env.GEMINI_API_KEY || "").trim();
       if (!apiKey) {
@@ -818,7 +827,6 @@ app.post("/ai-explain", async (req, res) => {
       }
     }
 
-    // កាត់កូតា AI ១ ដងសម្រាប់គណនីសាកល្បង
     let newAiUsed = null;
     if (isTrial && trialRecord && devKey) {
       const usedIds = Array.isArray(trialRecord.usedQIds) ? trialRecord.usedQIds : [];
@@ -861,7 +869,6 @@ app.post("/submit-payment", async (req, res) => {
     const isRenew = planType === "renew";
     const amountLabel = isRenew ? "$2 / ១ឆ្នាំ (បន្តសុពលភាព)" : "$5 / ១ឆ្នាំ (គណនីថ្មី)";
 
-    // បើជាគណនីថ្មី ការពារកុំឲ្យជាន់ឈ្មោះ User ចាស់
     if (!isRenew) {
       const existsInStatic = USERS.some(u => sanitizeKey(u.username) === userKey);
       const existsInPaid = await fbGet("paid_users/" + userKey);
@@ -894,7 +901,6 @@ app.post("/submit-payment", async (req, res) => {
     };
     await fbSet("payment_orders/" + orderKey, orderData);
 
-    // បម្លែង Base64 រូបវិក្កយបត្រ ផ្ញើទៅ Telegram Bot
     const match = String(slipBase64).match(/^data:(image\/\w+);base64,(.+)$/);
     const mime = match ? match[1] : "image/jpeg";
     const imgBuf = Buffer.from(match ? match[2] : slipBase64, "base64");
@@ -956,12 +962,72 @@ app.post("/telegram-webhook", async (req, res) => {
     const adminChatId = String(process.env.TELEGRAM_CHAT_ID || "").trim();
     const senderChatId = String(cb.message?.chat?.id || "");
 
-    // អនុញ្ញាតតែ Admin ប៉ុណ្ណោះ
     if (!botToken || senderChatId !== adminChatId) return res.sendStatus(200);
 
     const [action, orderId] = cb.data.split(":");
     if (!orderId) return res.sendStatus(200);
 
+    // គ្រប់គ្រងប៊ូតុង Approve / Reject សំណើភ្លេចលេខសម្ងាត់
+    if (action === "approve_reset" || action === "reject_reset") {
+      const reqKey = sanitizeKey(orderId);
+      const rst = await fbGet("reset_requests/" + reqKey);
+      if (!rst || rst.status !== "pending") {
+        await fetch(tgApiUrl(botToken, "answerCallbackQuery"), {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ callback_query_id: cb.id, text: "សំណើនេះត្រូវបានដោះស្រាយរួចហើយ!" })
+        });
+        return res.sendStatus(200);
+      }
+
+      let notice = "";
+      if (action === "approve_reset") {
+        const existingFb = (await fbGet("paid_users/" + rst.userKey)) || {};
+        await fbSet("paid_users/" + rst.userKey, {
+          ...existingFb,
+          username: rst.username,
+          passwordHash: rst.newPasswordHash,
+          oldPasswordHash: rst.oldPasswordHash || existingFb.oldPasswordHash || null,
+          startDate: existingFb.startDate || rst.startDate,
+          durationDays: existingFb.durationDays || rst.durationDays || 365,
+          contact: existingFb.contact || rst.contact,
+          updatedAt: Date.now()
+        });
+        await fbPatch("reset_requests/" + reqKey, { status: "approved", approvedAt: Date.now(), newPasswordHash: null });
+
+        const db = loadDB();
+        for (const k in db.users) {
+          if (sanitizeKey(db.users[k].username) === rst.userKey) delete db.users[k];
+        }
+        saveDB(db);
+        notice = "\n\n✅ បានអនុម័ត — លេខសម្ងាត់ថ្មីដំណើរការហើយ!";
+      } else {
+        await fbPatch("reset_requests/" + reqKey, { status: "rejected", rejectedAt: Date.now(), newPasswordHash: null });
+        notice = "\n\n❌ បានបដិសេធសំណើ";
+      }
+
+      await fetch(tgApiUrl(botToken, "editMessageText"), {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          chat_id: senderChatId,
+          message_id: cb.message.message_id,
+          text: (cb.message.text || "") + notice,
+          reply_markup: { inline_keyboard: [] }
+        })
+      });
+      await fetch(tgApiUrl(botToken, "answerCallbackQuery"), {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          callback_query_id: cb.id,
+          text: action === "approve_reset" ? "✅ បានប្តូរលេខសម្ងាត់ជោគជ័យ!" : "❌ បានបដិសេធ!"
+        })
+      });
+      return res.sendStatus(200);
+    }
+
+    // គ្រប់គ្រងប៊ូតុង Approve / Reject ការបង់ប្រាក់ KHQR
     const orderKey = sanitizeKey(orderId);
     const order = await fbGet("payment_orders/" + orderKey);
     if (!order) {
@@ -1044,6 +1110,255 @@ async function registerTelegramWebhook() {
 
 app.get("/setup-telegram", async (req, res) => {
   res.json(await registerTelegramWebhook());
+});
+
+/* ========================================================= */
+/* ៧. USER PROFILE (Name, Username, Sex, Password, PIN 6-Digit) */
+/* ========================================================= */
+app.post("/profile/get", async (req, res) => {
+  const { username, token } = req.body || {};
+  const db = loadDB();
+  const user = findUserByUsernameAndToken(db, username, token);
+  if (!user) return res.json({ success: false, message: "Session expired" });
+
+  const userKey = sanitizeKey(user.username);
+  const fbUser = await fbGet("paid_users/" + userKey);
+
+  return res.json({
+    success: true,
+    profile: {
+      fullName: fbUser?.fullName || user.username,
+      username: user.username,
+      sex: fbUser?.sex || "Male",
+      hasPin: !!(fbUser && fbUser.pinHash),
+      startDate: user.startDate || fbUser?.startDate || null,
+      expireAt: expireTimestamp(user)
+    }
+  });
+});
+
+app.post("/profile/update", async (req, res) => {
+  try {
+    const { username, token, fullName, sex, newUsername, currentPassword, newPassword, recoveryPin } = req.body || {};
+    const db = loadDB();
+    const user = findUserByUsernameAndToken(db, username, token);
+    if (!user) return res.json({ success: false, message: "Session ផុតកំណត់! សូម Login ម្តងទៀត។" });
+
+    const oldUsername = user.username;
+    const oldKey = sanitizeKey(oldUsername);
+    const targetUsername = String(newUsername || oldUsername).trim();
+    const newKey = sanitizeKey(targetUsername);
+    const isChangingUsername = newKey !== oldKey;
+
+    if (!targetUsername || targetUsername.length < 3) {
+      return res.json({ success: false, message: "Username ត្រូវមានយ៉ាងតិច ៣ តួអក្សរ!" });
+    }
+
+    if (isChangingUsername) {
+      const existsInStatic = USERS.some(u => sanitizeKey(u.username) === newKey);
+      const existsInPaid = await fbGet("paid_users/" + newKey);
+      if (existsInStatic || existsInPaid) {
+        return res.json({ success: false, message: `Username "${targetUsername}" មានអ្នកប្រើរួចហើយ! សូមជ្រើសរើសឈ្មោះផ្សេង។` });
+      }
+    }
+
+    let finalPassword = user.password;
+    let oldPasswordHash = null;
+    if (newPassword && String(newPassword).trim() !== "") {
+      if (!currentPassword || String(currentPassword).trim() !== String(user.password)) {
+        return res.json({ success: false, message: "លេខសម្ងាត់បច្ចុប្បន្នមិនត្រឹមត្រូវទេ!" });
+      }
+      if (String(newPassword).trim().length < 4) {
+        return res.json({ success: false, message: "លេខសម្ងាត់ថ្មីត្រូវមានយ៉ាងតិច ៤ ខ្ទង់!" });
+      }
+      oldPasswordHash = hashPass(user.password);
+      finalPassword = String(newPassword).trim();
+    }
+
+    const existingFb = (await fbGet("paid_users/" + oldKey)) || {};
+    let finalPinHash = existingFb.pinHash || null;
+    if (recoveryPin && String(recoveryPin).trim() !== "") {
+      if (!/^\d{6}$/.test(String(recoveryPin).trim())) {
+        return res.json({ success: false, message: "លេខកូដសង្គ្រោះ (Recovery PIN) ត្រូវតែជាលេខ ៦ ខ្ទង់គត់ (ឧ. 123456)!" });
+      }
+      finalPinHash = hashPass(String(recoveryPin).trim());
+    }
+
+    const updatedRecord = {
+      ...existingFb,
+      username: targetUsername,
+      fullName: String(fullName || existingFb.fullName || targetUsername).trim(),
+      sex: sex === "Female" ? "Female" : "Male",
+      passwordHash: hashPass(finalPassword),
+      oldPasswordHash: oldPasswordHash || existingFb.oldPasswordHash || null,
+      pinHash: finalPinHash,
+      startDate: user.startDate || existingFb.startDate || todayYMD(),
+      durationDays: user.durationDays || existingFb.durationDays || 365,
+      updatedAt: Date.now()
+    };
+
+    await fbSet("paid_users/" + newKey, updatedRecord);
+
+    if (isChangingUsername) {
+      await fbSet("disabled_usernames/" + oldKey, { movedTo: newKey, at: Date.now() });
+      await fetch(FIREBASE_DB_URL + "/paid_users/" + oldKey + ".json", { method: "DELETE" }).catch(() => {});
+    }
+
+    const oldDbKey = getUserKey(oldUsername, user.password);
+    const newDbKey = getUserKey(targetUsername, finalPassword);
+    const clonedSession = { ...user, username: targetUsername, password: finalPassword };
+    if (oldDbKey !== newDbKey) delete db.users[oldDbKey];
+    db.users[newDbKey] = clonedSession;
+    saveDB(db);
+
+    return res.json({
+      success: true,
+      username: targetUsername,
+      profile: {
+        fullName: updatedRecord.fullName,
+        username: targetUsername,
+        sex: updatedRecord.sex,
+        hasPin: !!finalPinHash,
+        expireAt: expireTimestamp(clonedSession)
+      }
+    });
+  } catch (err) {
+    return res.status(500).json({ success: false, message: err.message });
+  }
+});
+
+/* ========================================================= */
+/* ៨. FORGOT PASSWORD — វិធីទី ១៖ ប្រើ Recovery PIN ៦ ខ្ទង់ (Auto) */
+/* ========================================================= */
+app.post("/forgot-password-pin", async (req, res) => {
+  try {
+    const { username, recoveryPin, newPassword } = req.body || {};
+    const cleanUser = String(username || "").trim();
+    const cleanPin = String(recoveryPin || "").trim();
+    const cleanNewPass = String(newPassword || "").trim();
+
+    if (!cleanUser || !cleanPin || !cleanNewPass) {
+      return res.json({ success: false, message: "សូមបំពេញព័ត៌មានឲ្យបានគ្រប់គ្រាន់!" });
+    }
+    if (cleanNewPass.length < 4) {
+      return res.json({ success: false, message: "លេខសម្ងាត់ថ្មីត្រូវមានយ៉ាងតិច ៤ ខ្ទង់!" });
+    }
+
+    const userKey = sanitizeKey(cleanUser);
+    const fbUser = await fbGet("paid_users/" + userKey);
+    if (!fbUser || !fbUser.pinHash) {
+      return res.json({
+        success: false,
+        message: "គណនីនេះមិនទាន់បានកំណត់លេខកូដ PIN ៦ ខ្ទង់ក្នុង Profile ទេ! សូមប្រើផ្ទាំង «ស្នើសុំតាម Admin» ជំនួសវិញ។"
+      });
+    }
+    if (fbUser.pinHash !== hashPass(cleanPin)) {
+      return res.json({ success: false, message: "លេខកូដ PIN ៦ ខ្ទង់មិនត្រឹមត្រូវទេ!" });
+    }
+
+    await fbPatch("paid_users/" + userKey, {
+      oldPasswordHash: fbUser.passwordHash || null,
+      passwordHash: hashPass(cleanNewPass),
+      updatedAt: Date.now()
+    });
+
+    const db = loadDB();
+    for (const k in db.users) {
+      if (sanitizeKey(db.users[k].username) === userKey) delete db.users[k];
+    }
+    saveDB(db);
+
+    return res.json({ success: true, message: "✓ ប្តូរលេខសម្ងាត់ថ្មីដោយជោគជ័យ! សូមចូលប្រើប្រាស់ដោយលេខសម្ងាត់ថ្មីរបស់អ្នក។" });
+  } catch (err) {
+    return res.status(500).json({ success: false, message: err.message });
+  }
+});
+
+/* ========================================================= */
+/* ៩. FORGOT PASSWORD — វិធីទី ២៖ ស្នើសុំតាម Telegram Bot (១ ចុច) */
+/* ========================================================= */
+app.post("/forgot-password-telegram", async (req, res) => {
+  try {
+    const { username, contact, newPassword } = req.body || {};
+    const cleanUser = String(username || "").trim();
+    const cleanContact = String(contact || "").trim();
+    const cleanNewPass = String(newPassword || "").trim();
+
+    if (!cleanUser || !cleanContact || !cleanNewPass) {
+      return res.json({ success: false, message: "សូមបំពេញ Username, លេខទូរស័ព្ទ/Telegram និងលេខសម្ងាត់ថ្មី!" });
+    }
+    if (cleanNewPass.length < 4) {
+      return res.json({ success: false, message: "លេខសម្ងាត់ថ្មីត្រូវមានយ៉ាងតិច ៤ ខ្ទង់!" });
+    }
+
+    const userKey = sanitizeKey(cleanUser);
+    const fbUser = await fbGet("paid_users/" + userKey);
+    const staticUser = USERS.find(u => sanitizeKey(u.username) === userKey);
+
+    if (!fbUser && !staticUser) {
+      return res.json({ success: false, message: `រកមិនឃើញគណនីឈ្មោះ "${cleanUser}" ក្នុងប្រព័ន្ធទេ!` });
+    }
+
+    const botToken = (process.env.TELEGRAM_BOT_TOKEN || "").trim();
+    const chatId = (process.env.TELEGRAM_CHAT_ID || "").trim();
+    if (!botToken || !chatId) {
+      return res.status(500).json({ success: false, message: "មិនទាន់បានកំណត់ Telegram Bot លើ Server ទេ!" });
+    }
+
+    const reqId = "RST" + Date.now().toString().slice(-6) + Math.floor(Math.random() * 90 + 10);
+    const reqKey = sanitizeKey(reqId);
+    const reqData = {
+      reqId,
+      username: fbUser ? fbUser.username : staticUser.username,
+      userKey,
+      contact: cleanContact,
+      newPasswordHash: hashPass(cleanNewPass),
+      oldPasswordHash: fbUser ? fbUser.passwordHash : hashPass(staticUser.password),
+      startDate: fbUser?.startDate || staticUser?.startDate || todayYMD(),
+      durationDays: fbUser?.durationDays || staticUser?.durationDays || 365,
+      status: "pending",
+      createdAt: Date.now()
+    };
+    await fbSet("reset_requests/" + reqKey, reqData);
+
+    const msgText = [
+      `🔑 សំណើសុំប្តូរលេខសម្ងាត់ថ្មី #${reqId}`,
+      `👤 Username៖ ${reqData.username}`,
+      `📱 ទំនាក់ទំនង៖ ${cleanContact}`,
+      `🕒 ថ្ងៃទី៖ ${todayYMD()}`,
+      ``,
+      `បើពិតជាម្ចាស់គណនី សូមចុច Approve៖`
+    ].join("\n");
+
+    const tgRes = await fetch(tgApiUrl(botToken, "sendMessage"), {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        chat_id: chatId,
+        text: msgText,
+        reply_markup: {
+          inline_keyboard: [[
+            { text: "✅ Approve Reset", callback_data: `approve_reset:${reqId}` },
+            { text: "❌ Reject", callback_data: `reject_reset:${reqId}` }
+          ]]
+        }
+      })
+    });
+    const tgJson = await tgRes.json();
+    if (!tgJson.ok) {
+      return res.status(500).json({ success: false, message: "Telegram Error: " + (tgJson.description || "Failed") });
+    }
+
+    return res.json({ success: true, reqId });
+  } catch (err) {
+    return res.status(500).json({ success: false, message: err.message });
+  }
+});
+
+app.get("/reset-status/:reqId", async (req, res) => {
+  const item = await fbGet("reset_requests/" + sanitizeKey(req.params.reqId));
+  if (!item) return res.json({ success: false, status: "not_found" });
+  return res.json({ success: true, status: item.status });
 });
 
 const PORT = process.env.PORT || 3000;
