@@ -261,6 +261,15 @@ const USERS = [
   //------laboratory accounts-----
   { username: "Test", password: "test@2026", startDate: "2026-29-05", durationDays: 3 },
   { username: "Test02", password: "Smey1994", startDate: "2026-01-08", durationDays: 30 }
+
+//------Test accounts-----
+  { username: "Test", password: "33339999", startDate: "2026-05-12", durationDays:  30},
+  { username: "Test02", password: "123456", startDate: "2026-05-12", durationDays: 30 }
+
+
+
+
+  
 ];
 
 // === Initialize Users ===
