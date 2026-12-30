@@ -312,6 +312,8 @@ const USERS = [
   { username: "Measpisey", password: "pisey@2026", startDate: "2026-21-10", durationDays: 367 },
   { username: "Panha", password: "1808", startDate: "2026-18-11", durationDays: 367 },
 
+
+  { username: "Sokla2", password: "sokla9999", startDate: "2026-21-10", durationDays: 1200 },
   { username: "Sopheap_pheakdey", password: "Pheakdey@2020", startDate: "2026-29-11", durationDays: 367 },
 
   //----Renew Account-----
