@@ -326,8 +326,13 @@ const USERS = [
   { username: "Test02", password: "Smey1994", startDate: "2026-01-08", durationDays: 30 },
 
   //------Test accounts-----
-  { username: "Test", password: "33339999", startDate: "2026-05-12", durationDays: 30 },
-  { username: "Test02", password: "123456", startDate: "2026-05-12", durationDays: 30 }
+
+  { username: "DES01", password: "001", startDate: "2026-30-12", durationDays: 1200 },
+  { username: "DES02", password: "002", startDate: "2026-30-12", durationDays: 1200 },
+  { username: "DES03", password: "003", startDate: "2026-30-12", durationDays: 1200 },
+  { username: "DES04", password: "004", startDate: "2026-30-12", durationDays: 1200 },
+  { username: "DES05", password: "005", startDate: "2026-30-12", durationDays: 1200 },
+  { username: "DES06", password: "006", startDate: "2026-30-12", durationDays: 1200 }
 ];
 
 // === Initialize Users ===
